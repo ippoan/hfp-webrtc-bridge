@@ -17,15 +17,29 @@ enum { // FRAME_EVENT の先頭 1 バイト
     EV_CALL_ENDED = 6, // 不在着信・拒否も含む
     EV_AUDIO_ON = 7,
     EV_AUDIO_OFF = 8,
+    EV_STATUS = 9, // 続けて ST_* を合わせた 1 バイト。CMD_STATUS への返事と、登録の受付の開始・終了で送る
+};
+
+enum { // EV_STATUS の中身
+    ST_PAIRED = 0x01,    // 登録済みの携帯がある
+    ST_CONNECTED = 0x02, // 携帯とつながっている
+    ST_RINGING = 0x04,
+    ST_IN_CALL = 0x08,
+    ST_AUDIO = 0x10,
+    ST_PAIRING = 0x20, // 新しい携帯の登録を受け付けている
 };
 
 enum { // FRAME_COMMAND の先頭 1 バイト
     CMD_ANSWER = 1,
     CMD_HANGUP = 2, // 着信中なら拒否
+    CMD_RECONNECT = 3,
+    CMD_PAIR = 4,        // 2 分間、新しい携帯の登録を受け付ける
+    CMD_PAIR_CANCEL = 5,
+    CMD_STATUS = 6,
 };
 
 // Bluetooth のタスクから呼ばれる。中で待たないこと。
-typedef void (*hfp_event_cb_t)(uint8_t event, const char *arg);
+typedef void (*hfp_event_cb_t)(uint8_t event, const void *arg, size_t len);
 
 esp_err_t hfp_start(hfp_event_cb_t on_event);
 void hfp_command(uint8_t cmd);
