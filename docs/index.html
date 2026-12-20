@@ -31,7 +31,8 @@
 
 <section>
   <h2>1. 書き込む</h2>
-  <p>USB でつないで押します。<b>今入っているファームは消えます。</b></p>
+  <p>USB でつないで押します。<b>今入っているファームは消えます。</b><br>
+  このファームの前の版からなら、「Erase device」に印を付けなければ携帯の登録は残ります。</p>
   <esp-web-install-button manifest="manifest.json">
     <button slot="activate">書き込む</button>
     <span slot="unsupported">このブラウザでは書き込めません。PC の Chrome か Edge で開いてください。</span>
@@ -41,8 +42,8 @@
 
 <section>
   <h2>2. 携帯に登録する</h2>
-  <p>携帯の Bluetooth の設定で「HFP-Bridge」を選びます。登録できる携帯は 1 台です。「連絡先と通話履歴」の許可を聞かれたら、通話履歴を使うときだけ許可します。<br>
-  別の携帯に替えるときは、PC から登録の受付 (PAIR) を送るか、「Erase device」に印を付けて書き込み直します。</p>
+  <p>携帯の Bluetooth の設定で「HFP-Bridge」を選びます。「連絡先と通話履歴」の許可を聞かれたら許可します。<br>
+  2 台目からは、PC から登録の受付 (PAIR) を送ってから登録します。15 台まで登録できます。</p>
 </section>
 
 <p><a href="https://github.com/ippoan/hfp-webrtc-bridge">ソースと説明</a></p>

@@ -20,13 +20,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: firmware/test/run.sh
+      # 版はファームの中と manifest.json で同じにする (PC が比べて更新するかを決める)
+      - run: echo "VER=$(git log -1 --format=%cd-%h --date=format:%Y%m%d)" >> "$GITHUB_ENV"
       - name: build
-        run: |
-          docker run --rm -v "$PWD:/p" -w /p/firmware espressif/idf:v5.5.3 bash -c '
-            set -e
-            git config --global --add safe.directory /p
-            idf.py build'
-      - run: python3 scripts/site.py site "$(git log -1 --format=%cd-%h --date=format:%Y%m%d)"
+        run: docker run --rm -v "$PWD:/p" -w /p/firmware espressif/idf:v5.5.3 idf.py -D "PROJECT_VER=$VER" build
+      - run: python3 scripts/site.py site "$VER"
+      - run: grep -aq "$VER" site/hfp_bridge.bin
       - uses: actions/upload-pages-artifact@v3
         if: github.ref == 'refs/heads/main'
         with:
