@@ -49,8 +49,9 @@ void app_main(void)
 
     s_events = xQueueCreate(16, sizeof(event_msg_t));
     assert(s_events);
-    ESP_ERROR_CHECK(hfp_start(on_hfp_event));
+    // Bluetooth の起動のログも PC に届くよう、シリアルを先に始める
     ESP_ERROR_CHECK(link_start(on_frame));
+    ESP_ERROR_CHECK(hfp_start(on_hfp_event));
 
     static uint8_t pcm[AUDIO_CHUNK];
     for (;;) {
