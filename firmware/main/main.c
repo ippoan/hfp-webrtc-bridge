@@ -9,13 +9,14 @@
 
 #include "hfp.h"
 #include "link.h"
+#include "ota.h"
 
 #define AUDIO_CHUNK (HFP_SAMPLE_RATE * 2 / 50) // 20 ms = 320 バイト
 #define AUDIO_EXTRA (AUDIO_CHUNK / 2)          // 返事が遅れてたまっていたら、10 ms 分まで一緒に送る
 
 typedef struct {
     uint8_t len;
-    uint8_t body[64]; // [0] = EV_*、続けて引数
+    uint8_t body[96]; // [0] = EV_*、続けて引数。携帯 15 台分の MAC が入る
 } event_msg_t;
 
 static QueueHandle_t s_events;
@@ -44,7 +45,11 @@ static void on_frame(uint8_t type, const uint8_t *payload, size_t len)
         hfp_audio_write(payload, len);
         xSemaphoreGive(s_reply);
     } else if (type == FRAME_COMMAND && len >= 1) {
-        hfp_command(payload[0]);
+        if (!ota_command(payload[0], payload + 1, len - 1, !hfp_busy())) {
+            hfp_command(payload[0], payload + 1, len - 1);
+        }
+    } else if (type == FRAME_OTA_DATA) {
+        ota_data(payload, len);
     }
 }
 
@@ -72,6 +77,7 @@ void app_main(void)
     assert(s_events && s_reply);
     // Bluetooth の起動のログも PC に届くよう、シリアルを先に始める
     ESP_ERROR_CHECK(link_start(on_frame));
+    ota_init();
     ESP_ERROR_CHECK(hfp_start(on_hfp_event));
 
     static uint8_t pcm[AUDIO_CHUNK + AUDIO_EXTRA];

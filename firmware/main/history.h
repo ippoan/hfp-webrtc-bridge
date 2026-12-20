@@ -7,5 +7,6 @@
 
 esp_err_t history_init(hfp_event_cb_t on_event);
 
-// 読み始める。結果は EV_HISTORY を件数分、最後に EV_HISTORY_END。peer が NULL なら「今は読めない」とだけ返す。
-void history_request(const uint8_t *peer);
+// list の携帯を順に読む。1 台ごとに EV_HISTORY を件数分と EV_HISTORY_END。count が 0 なら「今は読めない」とだけ返す。
+bool history_busy(void);
+void history_request(const esp_bd_addr_t *list, int count);

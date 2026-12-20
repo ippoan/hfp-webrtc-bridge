@@ -31,8 +31,9 @@ static StreamBufferHandle_t s_down; // link -> 携帯
 static esp_timer_handle_t s_reconnect_timer;
 static esp_timer_handle_t s_pairing_timer;
 static volatile bool s_pairing;
-static volatile bool s_connected;
-static esp_bd_addr_t s_peer; // つながっている (最後につながった) 携帯
+static volatile bool s_hold;  // s_peer とつなぎっぱなしにする (CMD_CONNECT)。ふだんは false で、どの携帯ともつながない
+static esp_bd_addr_t s_peer;
+static volatile bool s_connected; // s_peer とつながっている
 static volatile int s_attempts; // 結果がまだ返っていない接続の要求の数
 static bool s_ringing;
 static bool s_in_call;
@@ -68,13 +69,24 @@ static void on_audio(esp_hf_sync_conn_hdl_t hdl, esp_hf_audio_buff_t *buf, bool 
 
 static void on_hf(esp_hf_client_cb_event_t event, esp_hf_client_cb_param_t *param)
 {
+    static bool expected; // つないでいるのが s_peer か
+    if (event == ESP_HF_CLIENT_CONNECTION_STATE_EVT &&
+        param->conn_stat.state == ESP_HF_CLIENT_CONNECTION_STATE_CONNECTED) {
+        expected = s_hold && memcmp(param->conn_stat.remote_bda, s_peer, sizeof(s_peer)) == 0;
+        if (!expected) { // 携帯のほうからつないできた。通話に関わらないよう切る
+            ESP_LOGI(TAG, "unwanted connection, closing");
+            esp_hf_client_disconnect(param->conn_stat.remote_bda);
+        }
+    }
+    if (!expected && event != ESP_HF_CLIENT_CONNECTION_STATE_EVT && event != ESP_HF_CLIENT_AUDIO_STATE_EVT) {
+        return;
+    }
     switch (event) {
     case ESP_HF_CLIENT_CONNECTION_STATE_EVT:
         ESP_LOGI(TAG, "connection state %d", param->conn_stat.state);
         s_attempts = 0;
-        if (param->conn_stat.state == ESP_HF_CLIENT_CONNECTION_STATE_SLC_CONNECTED) {
+        if (param->conn_stat.state == ESP_HF_CLIENT_CONNECTION_STATE_SLC_CONNECTED && expected) {
             s_connected = true;
-            memcpy(s_peer, param->conn_stat.remote_bda, sizeof(s_peer));
             s_on_event(EV_PHONE_CONNECTED, s_peer, sizeof(s_peer));
         } else if (param->conn_stat.state == ESP_HF_CLIENT_CONNECTION_STATE_DISCONNECTED) {
             s_ringing = s_in_call = s_want_audio = false;
@@ -187,18 +199,27 @@ static void pairing_timeout(void *arg)
     set_pairing(false);
 }
 
-// 登録は 1 台だけ。新しい携帯の登録が済んでから、前の携帯を消す (途中でやめても前の携帯は残る)。
-static void keep_only(const uint8_t *bda)
+static int bonded(esp_bd_addr_t list[CONFIG_BT_SMP_MAX_BONDS])
 {
-    static esp_bd_addr_t list[CONFIG_BT_SMP_MAX_BONDS];
     int count = CONFIG_BT_SMP_MAX_BONDS;
-    if (esp_bt_gap_get_bond_device_num() > 1 && esp_bt_gap_get_bond_device_list(&count, list) == ESP_OK) {
-        for (int i = 0; i < count; i++) {
-            if (memcmp(list[i], bda, sizeof(esp_bd_addr_t)) != 0) {
-                esp_bt_gap_remove_bond_device(list[i]);
-            }
+    return esp_bt_gap_get_bond_device_num() > 0 && esp_bt_gap_get_bond_device_list(&count, list) == ESP_OK ? count : 0;
+}
+
+static bool is_bonded(const uint8_t *bda)
+{
+    esp_bd_addr_t list[CONFIG_BT_SMP_MAX_BONDS];
+    for (int i = bonded(list) - 1; i >= 0; i--) {
+        if (memcmp(list[i], bda, sizeof(esp_bd_addr_t)) == 0) {
+            return true;
         }
     }
+    return false;
+}
+
+static void send_phones(void)
+{
+    esp_bd_addr_t list[CONFIG_BT_SMP_MAX_BONDS];
+    s_on_event(EV_PHONES, list, bonded(list) * sizeof(esp_bd_addr_t));
 }
 
 static void on_gap(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_param_t *param)
@@ -207,9 +228,18 @@ static void on_gap(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_param_t *param)
     case ESP_BT_GAP_AUTH_CMPL_EVT:
         ESP_LOGI(TAG, "auth status %d", param->auth_cmpl.stat);
         if (s_pairing && param->auth_cmpl.stat == ESP_BT_STATUS_SUCCESS) {
-            keep_only(param->auth_cmpl.bda);
+            uint8_t body[sizeof(esp_bd_addr_t) + 80];
+            memcpy(body, param->auth_cmpl.bda, sizeof(esp_bd_addr_t));
+            size_t n = strnlen((const char *)param->auth_cmpl.device_name, 80);
+            memcpy(body + sizeof(esp_bd_addr_t), param->auth_cmpl.device_name, n);
+            s_on_event(EV_PHONE_ADDED, body, sizeof(esp_bd_addr_t) + n);
+            send_phones();
             set_pairing(false);
         }
+        break;
+    case ESP_BT_GAP_REMOVE_BOND_DEV_COMPLETE_EVT:
+        send_phones();
+        set_pairing(s_pairing); // 1 台も無くなったら受付を開く
         break;
     case ESP_BT_GAP_CFM_REQ_EVT:
         // 画面が無いので番号の照合はできない。受付中だけ認める
@@ -220,16 +250,13 @@ static void on_gap(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_param_t *param)
     }
 }
 
-// 登録済みの携帯につながっていなければ、15 秒ごとにつなぎに行く (最初は起動の 8 秒後)。
+// つなぎっぱなしにする携帯とつながっていなければ、15 秒ごとにつなぎに行く。
 // 再起動の直後は携帯が古い接続をまだ覚えていて、すぐつなぎに行くと衝突する (status 0x0b)。
 // 衝突すると IDF (v5.5.3) は接続中のまま固まり、以後の接続の要求を無視する。結果が返らなければ再起動する。
 static void reconnect(void *arg)
 {
     esp_timer_start_once(s_reconnect_timer, RECONNECT_US);
-    esp_bd_addr_t peer;
-    int count = 1;
-    if (s_connected || s_pairing || esp_bt_gap_get_bond_device_num() <= 0 ||
-        esp_bt_gap_get_bond_device_list(&count, &peer) != ESP_OK) {
+    if (!s_hold || s_connected || s_pairing) {
         s_attempts = 0;
         return;
     }
@@ -239,7 +266,7 @@ static void reconnect(void *arg)
         esp_restart();
     }
     s_attempts++;
-    esp_hf_client_connect(peer);
+    esp_hf_client_connect(s_peer);
 }
 
 esp_err_t hfp_start(hfp_event_cb_t on_event)
@@ -265,7 +292,6 @@ esp_err_t hfp_start(hfp_event_cb_t on_event)
     ESP_RETURN_ON_ERROR(esp_hf_client_init(), TAG, "hf init");
     ESP_RETURN_ON_ERROR(history_init(on_event), TAG, "history init");
 
-
     const esp_timer_create_args_t audio_args = {.callback = take_audio, .name = "hfp_audio"};
     ESP_RETURN_ON_ERROR(esp_timer_create(&audio_args, &s_audio_timer), TAG, "audio timer");
     const esp_timer_create_args_t pairing_args = {.callback = pairing_timeout, .name = "hfp_pairing"};
@@ -273,11 +299,62 @@ esp_err_t hfp_start(hfp_event_cb_t on_event)
     const esp_timer_create_args_t timer_args = {.callback = reconnect, .name = "hfp_reconnect"};
     ESP_RETURN_ON_ERROR(esp_timer_create(&timer_args, &s_reconnect_timer), TAG, "reconnect timer");
     set_pairing(false);
-    return esp_timer_start_once(s_reconnect_timer, FIRST_CONNECT_US);
+    send_phones();
+    return ESP_OK;
 }
 
-void hfp_command(uint8_t cmd)
+bool hfp_busy(void)
 {
+    return s_ringing || s_in_call || history_busy();
+}
+
+static void stop_hold(void)
+{
+    s_hold = false;
+    esp_timer_stop(s_reconnect_timer);
+    if (s_connected) {
+        esp_hf_client_disconnect(s_peer);
+    }
+}
+
+static void start_hold(const uint8_t *bda)
+{
+    if (s_hold && s_connected && memcmp(s_peer, bda, sizeof(s_peer)) == 0) {
+        return;
+    }
+    bool switching = s_connected;
+    stop_hold();
+    memcpy(s_peer, bda, sizeof(s_peer));
+    s_attempts = 0;
+    s_hold = true;
+    // 起動の直後は衝突を避けて待つ (reconnect の説明)
+    int64_t wait = FIRST_CONNECT_US - esp_timer_get_time();
+    int64_t least = switching ? 2 * 1000 * 1000 : 1000;
+    schedule_reconnect(wait > least ? wait : least);
+}
+
+static void read_history(const uint8_t *bda)
+{
+    esp_bd_addr_t list[CONFIG_BT_SMP_MAX_BONDS];
+    int count = 0;
+    if (!s_ringing && !s_in_call && !s_pairing) {
+        if (!bda) {
+            count = bonded(list);
+        } else if (is_bonded(bda)) {
+            memcpy(list[count++], bda, sizeof(esp_bd_addr_t));
+        }
+    }
+    history_request(list, count);
+}
+
+void hfp_command(uint8_t cmd, const uint8_t *arg, size_t len)
+{
+    const uint8_t *bda = len == sizeof(esp_bd_addr_t) ? arg : NULL;
+    esp_bd_addr_t list[CONFIG_BT_SMP_MAX_BONDS];
+    if (len && !bda) {
+        ESP_LOGW(TAG, "bad argument for command %u", cmd);
+        return;
+    }
     switch (cmd) {
     case CMD_ANSWER:
         if (s_ringing) {
@@ -290,37 +367,47 @@ void hfp_command(uint8_t cmd)
             esp_hf_client_reject_call(); // AT+CHUP。着信中は拒否、通話中は切断
         }
         break;
-    case CMD_RECONNECT:
-        if (s_pairing || esp_timer_get_time() < FIRST_CONNECT_US) {
-            break; // 受付中と起動の直後は、あとで自動でつなぎに行く
+    case CMD_CONNECT:
+        if (!bda && bonded(list) == 1) {
+            bda = list[0];
         }
-        if (s_connected) {
-            esp_hf_client_disconnect(s_peer);
-            schedule_reconnect(2 * 1000 * 1000);
-        } else {
-            schedule_reconnect(1000);
+        if (bda && is_bonded(bda)) {
+            start_hold(bda);
         }
         break;
+    case CMD_DISCONNECT:
+        stop_hold();
+        break;
     case CMD_PAIR:
-        if (s_ringing || s_in_call) {
-            break;
+        if (!s_ringing && !s_in_call && bonded(list) < CONFIG_BT_SMP_MAX_BONDS) {
+            set_pairing(true);
         }
-        if (s_connected) {
-            esp_hf_client_disconnect(s_peer);
-        }
-        set_pairing(true);
         break;
     case CMD_PAIR_CANCEL:
         if (s_pairing) {
             set_pairing(false);
-            schedule_reconnect(1000);
         }
         break;
     case CMD_STATUS:
         send_status();
         break;
     case CMD_HISTORY:
-        history_request(s_connected && !s_ringing && !s_in_call ? s_peer : NULL);
+        read_history(bda);
+        break;
+    case CMD_PHONES:
+        send_phones();
+        break;
+    case CMD_REMOVE:
+        if (bda && is_bonded(bda)) {
+            if (s_hold && memcmp(s_peer, bda, sizeof(s_peer)) == 0) {
+                stop_hold();
+            }
+            esp_bd_addr_t target;
+            memcpy(target, bda, sizeof(target));
+            esp_bt_gap_remove_bond_device(target);
+        } else {
+            send_phones();
+        }
         break;
     default:
         ESP_LOGW(TAG, "unknown command %u", cmd);

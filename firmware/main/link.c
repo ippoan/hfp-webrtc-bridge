@@ -64,5 +64,5 @@ esp_err_t link_start(frame_cb_t on_frame)
     ESP_RETURN_ON_ERROR(uart_driver_install(PORT, 2048, 4096, 0, NULL, 0), TAG, "uart install");
     ESP_RETURN_ON_ERROR(uart_param_config(PORT, &cfg), TAG, "uart config");
     esp_log_set_vprintf(log_vprintf);
-    return xTaskCreate(rx_task, "link_rx", 4096, NULL, 10, NULL) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
+    return xTaskCreate(rx_task, "link_rx", 8192, NULL, 10, NULL) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
 }

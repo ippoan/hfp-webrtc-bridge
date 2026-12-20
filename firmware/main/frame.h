@@ -19,6 +19,7 @@ enum {
     FRAME_LOG = 0x03,        // ログの 1 行
     FRAME_AUDIO_DOWN = 0x81, // PC -> 携帯 (こちらの声)
     FRAME_COMMAND = 0x82,    // 先頭 1 バイトが CMD_*
+    FRAME_OTA_DATA = 0x83,   // 位置 (4 バイト)、続けてファームの中身
 };
 
 static inline uint16_t frame_crc16(const uint8_t *p, size_t n) // CRC-16/CCITT-FALSE
