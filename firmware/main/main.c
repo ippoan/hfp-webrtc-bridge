@@ -21,13 +21,15 @@ typedef struct {
 static QueueHandle_t s_events;
 static SemaphoreHandle_t s_reply; // PC から AUDIO_DOWN が届いた
 
-static void on_hfp_event(uint8_t event, const char *arg)
+static void on_hfp_event(uint8_t event, const void *arg, size_t len)
 {
     event_msg_t m = {.len = 1, .body = {event}};
-    if (arg) {
-        size_t n = strnlen(arg, sizeof(m.body) - 1);
-        memcpy(m.body + 1, arg, n);
-        m.len += n;
+    if (len > sizeof(m.body) - 1) {
+        len = sizeof(m.body) - 1;
+    }
+    if (len) {
+        memcpy(m.body + 1, arg, len);
+        m.len += len;
     }
     xQueueSend(s_events, &m, 0);
 }
