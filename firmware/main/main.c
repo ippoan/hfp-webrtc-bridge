@@ -4,12 +4,14 @@
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "freertos/semphr.h"
 #include "nvs_flash.h"
 
 #include "hfp.h"
 #include "link.h"
 
 #define AUDIO_CHUNK (HFP_SAMPLE_RATE * 2 / 50) // 20 ms = 320 バイト
+#define AUDIO_EXTRA (AUDIO_CHUNK / 2)          // 返事が遅れてたまっていたら、10 ms 分まで一緒に送る
 
 typedef struct {
     uint8_t len;
@@ -17,6 +19,7 @@ typedef struct {
 } event_msg_t;
 
 static QueueHandle_t s_events;
+static SemaphoreHandle_t s_reply; // PC から AUDIO_DOWN が届いた
 
 static void on_hfp_event(uint8_t event, const char *arg)
 {
@@ -33,9 +36,20 @@ static void on_frame(uint8_t type, const uint8_t *payload, size_t len)
 {
     if (type == FRAME_AUDIO_DOWN) {
         hfp_audio_write(payload, len);
+        xSemaphoreGive(s_reply);
     } else if (type == FRAME_COMMAND && len >= 1) {
         hfp_command(payload[0]);
     }
+}
+
+// USB 変換チップは、PC からの書き込みの処理中に ESP32 からの受信を落とす。
+// 前の AUDIO_UP への返事が届くのを待ってから次を送り、重ならないようにする。
+// 返事をしない相手 (聞くだけ) は一度だけ待ち、次に AUDIO_DOWN が届くまで待たない。
+static void send_audio(const uint8_t *pcm, size_t len)
+{
+    static bool replying;
+    replying = xSemaphoreTake(s_reply, replying ? pdMS_TO_TICKS(60) : 0) == pdTRUE;
+    link_send(FRAME_AUDIO_UP, pcm, len);
 }
 
 void app_main(void)
@@ -48,16 +62,18 @@ void app_main(void)
     ESP_ERROR_CHECK(err);
 
     s_events = xQueueCreate(16, sizeof(event_msg_t));
-    assert(s_events);
+    s_reply = xSemaphoreCreateBinary();
+    assert(s_events && s_reply);
     // Bluetooth の起動のログも PC に届くよう、シリアルを先に始める
     ESP_ERROR_CHECK(link_start(on_frame));
     ESP_ERROR_CHECK(hfp_start(on_hfp_event));
 
-    static uint8_t pcm[AUDIO_CHUNK];
+    static uint8_t pcm[AUDIO_CHUNK + AUDIO_EXTRA];
     for (;;) {
-        size_t n = hfp_audio_read(pcm, sizeof(pcm), 40);
+        size_t n = hfp_audio_read(pcm, AUDIO_CHUNK, 40);
         if (n) {
-            link_send(FRAME_AUDIO_UP, pcm, n);
+            n += hfp_audio_read(pcm + n, AUDIO_EXTRA, 0);
+            send_audio(pcm, n);
         }
         event_msg_t m;
         while (xQueueReceive(s_events, &m, 0)) {
