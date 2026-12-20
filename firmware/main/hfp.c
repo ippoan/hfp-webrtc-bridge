@@ -74,7 +74,7 @@ static void on_hf(esp_hf_client_cb_event_t event, esp_hf_client_cb_param_t *para
         if (param->conn_stat.state == ESP_HF_CLIENT_CONNECTION_STATE_SLC_CONNECTED) {
             s_connected = true;
             memcpy(s_peer, param->conn_stat.remote_bda, sizeof(s_peer));
-            s_on_event(EV_PHONE_CONNECTED, NULL, 0);
+            s_on_event(EV_PHONE_CONNECTED, s_peer, sizeof(s_peer));
         } else if (param->conn_stat.state == ESP_HF_CLIENT_CONNECTION_STATE_DISCONNECTED) {
             s_ringing = s_in_call = s_want_audio = false;
             if (s_connected) { // つなぎ直しの失敗では知らせない
@@ -87,7 +87,7 @@ static void on_hf(esp_hf_client_cb_event_t event, esp_hf_client_cb_param_t *para
     case ESP_HF_CLIENT_CIND_CALL_SETUP_EVT:
         if (param->call_setup.status == ESP_HF_CALL_SETUP_STATUS_INCOMING) {
             s_ringing = true;
-            s_on_event(EV_RINGING, NULL, 0);
+            s_on_event(EV_RINGING, s_peer, sizeof(s_peer));
         } else if (s_ringing) {
             s_ringing = false;
             if (!s_in_call) { // 出ないまま鳴り止んだ
@@ -151,10 +151,14 @@ static void take_audio(void *arg)
 
 static void send_status(void)
 {
-    uint8_t st = (esp_bt_gap_get_bond_device_num() > 0 ? ST_PAIRED : 0) | (s_connected ? ST_CONNECTED : 0) |
-                 (s_ringing ? ST_RINGING : 0) | (s_in_call ? ST_IN_CALL : 0) | (s_audio_on ? ST_AUDIO : 0) |
-                 (s_pairing ? ST_PAIRING : 0);
-    s_on_event(EV_STATUS, &st, 1);
+    uint8_t st[1 + sizeof(s_peer)] = {0};
+    st[0] = (esp_bt_gap_get_bond_device_num() > 0 ? ST_PAIRED : 0) | (s_connected ? ST_CONNECTED : 0) |
+            (s_ringing ? ST_RINGING : 0) | (s_in_call ? ST_IN_CALL : 0) | (s_audio_on ? ST_AUDIO : 0) |
+            (s_pairing ? ST_PAIRING : 0);
+    if (s_connected) {
+        memcpy(st + 1, s_peer, sizeof(s_peer));
+    }
+    s_on_event(EV_STATUS, st, sizeof(st));
 }
 
 static void schedule_reconnect(uint64_t us)
