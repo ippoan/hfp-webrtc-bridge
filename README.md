@@ -69,6 +69,13 @@ Android 携帯に**ハンズフリー機器 (Bluetooth HFP) としてつなが�
 | `web/` | ブラウザ側 (未実装)。[web/README.md](web/README.md) |
 | `docs/PROTOCOL.md` | ESP32 と相手の間のフレーム |
 
+## 書き込みと公開
+
+**書き込みページ: https://ippoan.github.io/hfp-webrtc-bridge/** (USB 版。PC の Chrome / Edge)
+
+PR は `build` (テストと 2 つの版のビルド) が通ると自動でマージされ、main の最新がこのページに出る。
+まだマージしたくない PR は draft にする。
+
 ## ビルド
 
 ```sh

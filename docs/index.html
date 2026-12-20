@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HFP Bridge の書き込み</title>
+<script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 44rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.7; color: #222; }
+  section { border: 1px solid #ddd; border-radius: 12px; padding: 1rem 1.25rem; margin: 1rem 0; }
+  h1 { font-size: 1.5rem } h2 { font-size: 1.1rem; margin: 0 0 .5rem }
+  .warn { background: #fff7e6; border-color: #f0c36d }
+  button { font: inherit; padding: .5rem 1.1rem; border: 0; border-radius: 8px; background: #1a66d6; color: #fff; cursor: pointer }
+</style>
+</head>
+<body>
+<h1>HFP Bridge の書き込み</h1>
+<p>Android 携帯のハンズフリー機器としてつながり、通話の音声を USB で PC に渡すファームです。版: <span id="ver">-</span></p>
+
+<section class="warn">
+  <h2>試作です</h2>
+  <p><b>実機での動作は未確認です。</b>通話の音声を受け取る PC 側の画面もまだありません。<br>
+  携帯の通話を中継機器に通すことについて、キャリアの規約の確認が済んでいません。実際の回線で業務に使わないでください。</p>
+</section>
+
+<section>
+  <h2>使える機種</h2>
+  <p>Bluetooth Classic を持つ初代 ESP32 (4MB 以上): M5Stack Core2 / Basic、ATOM Lite、ATOM Echo など。
+  <b>S3 / C3 / C6 / P4 には使えません。</b><br>
+  書き込みは PC の Chrome か Edge で行います。</p>
+</section>
+
+<section>
+  <h2>1. 書き込む</h2>
+  <p>USB でつないで押します。<b>今入っているファームは消えます。</b></p>
+  <esp-web-install-button manifest="manifest.json">
+    <button slot="activate">書き込む</button>
+    <span slot="unsupported">このブラウザでは書き込めません。PC の Chrome か Edge で開いてください。</span>
+    <span slot="not-allowed">https で開いてください。</span>
+  </esp-web-install-button>
+</section>
+
+<section>
+  <h2>2. 携帯に登録する</h2>
+  <p>携帯の Bluetooth の設定で「HFP-Bridge」を選びます。登録できる携帯は 1 台です。<br>
+  別の携帯に替えるときは、「Erase device」に印を付けて書き込み直します。</p>
+</section>
+
+<p><a href="https://github.com/ippoan/hfp-webrtc-bridge">ソースと説明</a></p>
+<script>
+fetch('manifest.json').then(r => r.json()).then(m => { document.getElementById('ver').textContent = m.version })
+</script>
+</body>
+</html>
