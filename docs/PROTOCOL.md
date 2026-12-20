@@ -11,7 +11,7 @@ USB シリアルで使う。実装は `firmware/main/frame.h`、値の正本も�
 | 6 | n | payload |
 | 6+n | 2 | CRC-16/CCITT-FALSE (little endian)。位置 2 から payload の終わりまで |
 
-921600 bps 8N1。起動直後は ROM の出力 (115200 bps) が混じるので、印と CRC で読み飛ばす
+500000 bps 8N1 (ATOM の USB 変換チップは 921600 bps だと化ける)。起動直後は ROM の出力 (115200 bps) が混じるので、印と CRC で読み飛ばす
 
 | 種類 | 向き | payload |
 |---|---|---|
