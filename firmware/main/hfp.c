@@ -15,7 +15,7 @@
 static const char *TAG = "hfp";
 
 #define AUDIO_BUF_BYTES (HFP_SAMPLE_RATE * 2 / 5) // 200 ms
-#define UP_CHUNK_BYTES (HFP_SAMPLE_RATE * 2 / 50) // 20 ms
+#define PRIME_BYTES (HFP_SAMPLE_RATE * 2 / 25)    // 40 ms
 
 static hfp_event_cb_t s_on_event;
 static StreamBufferHandle_t s_up;   // 携帯 -> link
@@ -23,6 +23,7 @@ static StreamBufferHandle_t s_down; // link -> 携帯
 static bool s_ringing;
 static bool s_in_call;
 static volatile bool s_audio_on;
+static bool s_playing; // s_down がたまって流し始めたか
 
 // 携帯の音が 1 個届くたびに呼ばれる。同じ長さを送り返すことで、送りの速さを携帯の時計に合わせる。
 static void on_audio(esp_hf_sync_conn_hdl_t hdl, esp_hf_audio_buff_t *buf, bool is_bad_frame)
@@ -32,12 +33,17 @@ static void on_audio(esp_hf_sync_conn_hdl_t hdl, esp_hf_audio_buff_t *buf, bool 
     }
     xStreamBufferSend(s_up, buf->data, buf->data_len, 0);
 
-    size_t got = xStreamBufferReceive(s_down, buf->data, buf->data_len, 0);
-    memset(buf->data + got, 0, buf->data_len - got);
+    // 40 ms たまってから流し始める。足りなくなったら無音にして、またためる
+    size_t ready = xStreamBufferBytesAvailable(s_down);
+    s_playing = ready >= (s_playing ? buf->data_len : PRIME_BYTES);
+    if (s_playing) {
+        xStreamBufferReceive(s_down, buf->data, buf->data_len, 0);
+    } else {
+        memset(buf->data, 0, buf->data_len);
+    }
     if (esp_hf_client_audio_data_send(hdl, buf) != ESP_OK) {
         esp_hf_client_audio_buff_free(buf);
     }
-    // TODO: s_down の揺らぎ吸収 (たまるまで待つ・たまりすぎを捨てる)。今は最大 200 ms 遅れたまま残りうる
 }
 
 static void on_hf(esp_hf_client_cb_event_t event, esp_hf_client_cb_param_t *param)
@@ -87,6 +93,7 @@ static void on_hf(esp_hf_client_cb_event_t event, esp_hf_client_cb_param_t *para
             uint8_t drop[64];
             while (xStreamBufferReceive(s_down, drop, sizeof(drop), 0)) { // 前の通話の残り
             }
+            s_playing = false;
             s_audio_on = true;
             esp_hf_client_register_audio_data_callback(on_audio);
             s_on_event(EV_AUDIO_ON, NULL);
@@ -129,7 +136,7 @@ static void on_gap(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_param_t *param)
 esp_err_t hfp_start(hfp_event_cb_t on_event)
 {
     s_on_event = on_event;
-    s_up = xStreamBufferCreate(AUDIO_BUF_BYTES, UP_CHUNK_BYTES);
+    s_up = xStreamBufferCreate(AUDIO_BUF_BYTES, 1);
     s_down = xStreamBufferCreate(AUDIO_BUF_BYTES, 1);
     ESP_RETURN_ON_FALSE(s_up && s_down, ESP_ERR_NO_MEM, TAG, "audio buffer");
 
@@ -178,7 +185,16 @@ void hfp_command(uint8_t cmd)
 
 size_t hfp_audio_read(void *buf, size_t len, uint32_t timeout_ms)
 {
-    return xStreamBufferReceive(s_up, buf, len, pdMS_TO_TICKS(timeout_ms));
+    // StreamBuffer は 1 バイトでもあればすぐ返すので、len たまるまで繰り返す
+    size_t got = 0;
+    while (got < len) {
+        size_t n = xStreamBufferReceive(s_up, (uint8_t *)buf + got, len - got, pdMS_TO_TICKS(timeout_ms));
+        if (n == 0) {
+            break;
+        }
+        got += n;
+    }
+    return got;
 }
 
 void hfp_audio_write(const void *buf, size_t len)

@@ -6,7 +6,7 @@ menu "HFP bridge"
 
     config BRIDGE_USB_BAUD
         int "シリアルの速度"
-        default 500000
+        default 1500000
         help
             フレーム込みの音声で片方向およそ 170 kbps 使うので、115200 では足りない。
             ATOM の USB 変換チップは 250000 / 500000 / 750000 / 1500000 が通り、

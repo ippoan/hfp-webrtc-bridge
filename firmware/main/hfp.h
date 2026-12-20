@@ -30,7 +30,7 @@ typedef void (*hfp_event_cb_t)(uint8_t event, const char *arg);
 esp_err_t hfp_start(hfp_event_cb_t on_event);
 void hfp_command(uint8_t cmd);
 
-// 携帯から来た音。len バイトたまるか timeout_ms たつまで待ち、読めたバイト数を返す。
+// 携帯から来た音。len バイトたまるか、timeout_ms のあいだ何も来なくなるまで待ち、読めたバイト数を返す。
 size_t hfp_audio_read(void *buf, size_t len, uint32_t timeout_ms);
 // 携帯へ送る音。あふれた分は捨てる。
 void hfp_audio_write(const void *buf, size_t len);
