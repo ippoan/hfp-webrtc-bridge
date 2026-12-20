@@ -1,0 +1,38 @@
+# ESP32 と相手の間のフレーム
+
+(a) WebSocket と (b) USB シリアルで共通。実装は `firmware/main/frame.h`、値の正本もそちらと `hfp.h`。
+
+| 位置 | 長さ | 中身 |
+|---|---|---|
+| 0 | 2 | `48 42` ("HB") |
+| 2 | 1 | 種類 |
+| 3 | 1 | 通し番号 (0〜255 で回る。抜けの検出用) |
+| 4 | 2 | payload の長さ (little endian、最大 512) |
+| 6 | n | payload |
+| 6+n | 2 | CRC-16/CCITT-FALSE (little endian)。位置 2 から payload の終わりまで |
+
+- WebSocket: binary 1 メッセージに 1 フレーム
+- USB シリアル: 921600 bps 8N1。起動直後は ROM の出力 (115200 bps) が混じるので、印と CRC で読み飛ばす
+
+| 種類 | 向き | payload |
+|---|---|---|
+| `0x01` AUDIO_UP | ESP32 → | 相手の声。s16le 8 kHz モノラル、ふつう 20 ms = 320 バイト |
+| `0x02` EVENT | ESP32 → | 1 バイト目がイベント |
+| `0x03` LOG | ESP32 → | ログの文字列 (USB だけ) |
+| `0x81` AUDIO_DOWN | → ESP32 | こちらの声。形は AUDIO_UP と同じ |
+| `0x82` COMMAND | → ESP32 | 1 バイト目が命令 |
+
+| イベント | |
+|---|---|
+| 1 PHONE_CONNECTED / 2 PHONE_DISCONNECTED | 携帯とつながった / 切れた |
+| 3 RINGING | 着信中 |
+| 4 CALLER_ID | 続けて電話番号 (ASCII)。届かないこともある |
+| 5 CALL_ACTIVE / 6 CALL_ENDED | 通話開始 / 終了 (不在・拒否も 6) |
+| 7 AUDIO_ON / 8 AUDIO_OFF | 音声の通り道が開いた / 閉じた |
+
+| 命令 | |
+|---|---|
+| 1 ANSWER | 応答 (着信中だけ効く) |
+| 2 HANGUP | 着信中なら拒否、通話中なら切る |
+
+今の状態を問い合わせる命令はまだ無い。途中からつないだ相手は次のイベントまで状態が分からない (TODO)。

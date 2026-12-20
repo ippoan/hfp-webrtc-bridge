@@ -1,0 +1,41 @@
+menu "HFP bridge"
+
+    config BRIDGE_DEVICE_NAME
+        string "携帯に見せる Bluetooth の名前"
+        default "HFP-Bridge"
+
+    choice BRIDGE_LINK
+        prompt "音声の送り先"
+        default BRIDGE_LINK_USB
+
+        config BRIDGE_LINK_USB
+            bool "(b) USB シリアル -> ブラウザの Web Serial"
+        config BRIDGE_LINK_WS
+            bool "(a) Wi-Fi -> サーバーの WebSocket"
+    endchoice
+
+    config BRIDGE_USB_BAUD
+        int "シリアルの速度"
+        depends on BRIDGE_LINK_USB
+        default 921600
+        help
+            8 kHz 16 bit の音声だけで片方向 128 kbps 使う。115200 では足りない。
+
+    config BRIDGE_WIFI_SSID
+        string "Wi-Fi の SSID"
+        depends on BRIDGE_LINK_WS
+        default ""
+
+    config BRIDGE_WIFI_PASSWORD
+        string "Wi-Fi のパスワード"
+        depends on BRIDGE_LINK_WS
+        default ""
+        help
+            sdkconfig に平文で残る (.gitignore 済み)。sdkconfig.ws には書かないこと。
+
+    config BRIDGE_WS_URI
+        string "WebSocket の URL"
+        depends on BRIDGE_LINK_WS
+        default "wss://example.invalid/device"
+
+endmenu

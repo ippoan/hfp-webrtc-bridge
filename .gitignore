@@ -1,0 +1,9 @@
+build*/
+managed_components/
+sdkconfig
+sdkconfig.old
+*.bin
+*.log
+node_modules/
+.wrangler/
+.dev.vars
