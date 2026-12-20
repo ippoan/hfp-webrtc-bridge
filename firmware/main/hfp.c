@@ -14,6 +14,7 @@
 #include "freertos/task.h"
 
 #include "hfp.h"
+#include "history.h"
 
 static const char *TAG = "hfp";
 
@@ -262,6 +263,7 @@ esp_err_t hfp_start(hfp_event_cb_t on_event)
     ESP_RETURN_ON_ERROR(esp_bt_gap_set_security_param(ESP_BT_SP_IOCAP_MODE, &iocap, sizeof(uint8_t)), TAG, "iocap");
     ESP_RETURN_ON_ERROR(esp_hf_client_register_callback(on_hf), TAG, "hf callback");
     ESP_RETURN_ON_ERROR(esp_hf_client_init(), TAG, "hf init");
+    ESP_RETURN_ON_ERROR(history_init(on_event), TAG, "history init");
 
 
     const esp_timer_create_args_t audio_args = {.callback = take_audio, .name = "hfp_audio"};
@@ -316,6 +318,9 @@ void hfp_command(uint8_t cmd)
         break;
     case CMD_STATUS:
         send_status();
+        break;
+    case CMD_HISTORY:
+        history_request(s_connected && !s_ringing && !s_in_call ? s_peer : NULL);
         break;
     default:
         ESP_LOGW(TAG, "unknown command %u", cmd);

@@ -15,7 +15,7 @@
 
 typedef struct {
     uint8_t len;
-    uint8_t body[32]; // [0] = EV_*、続けて引数
+    uint8_t body[64]; // [0] = EV_*、続けて引数
 } event_msg_t;
 
 static QueueHandle_t s_events;
@@ -31,7 +31,11 @@ static void on_hfp_event(uint8_t event, const void *arg, size_t len)
         memcpy(m.body + 1, arg, len);
         m.len += len;
     }
-    xQueueSend(s_events, &m, 0);
+    if (event == EV_HISTORY || event == EV_HISTORY_END) {
+        link_send(FRAME_EVENT, m.body, m.len); // 一度に何十件も届くので、あふれないよう直接送る (通話中は読まない)
+    } else {
+        xQueueSend(s_events, &m, 0);
+    }
 }
 
 static void on_frame(uint8_t type, const uint8_t *payload, size_t len)

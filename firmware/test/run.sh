@@ -1,6 +1,9 @@
 #!/bin/sh
-# フレームの組み立て・読み取りを PC だけで試す
+# ESP-IDF に依存しない部品を PC だけで試す
 set -e
+cd "$(dirname "$0")"
 o=$(mktemp); trap 'rm -f "$o"' EXIT
-gcc -std=gnu11 -Wall -Wextra -Werror -fsanitize=undefined,address -o "$o" "$(dirname "$0")/frame_test.c"
-"$o"
+for t in frame_test vcard_test; do
+    gcc -std=gnu11 -Wall -Wextra -Werror -fsanitize=undefined,address -o "$o" "$t.c"
+    echo "$t: $("$o")"
+done

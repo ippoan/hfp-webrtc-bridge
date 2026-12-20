@@ -18,6 +18,14 @@ enum { // FRAME_EVENT の先頭 1 バイト
     EV_AUDIO_ON = 7,
     EV_AUDIO_OFF = 8,
     EV_STATUS = 9, // 続けて ST_* を合わせた 1 バイトと、携帯の MAC (6 バイト)。CMD_STATUS への返事と、登録の受付の開始・終了で送る
+    EV_HISTORY = 10,     // 履歴の 1 件。HISTORY_* の 1 バイト、続けて「日時,番号」(ASCII)
+    EV_HISTORY_END = 11, // 続けて結果 (0 = 成功)、着信の件数、不在の件数
+};
+
+enum {
+    HISTORY_RECEIVED = 1, // 出た着信
+    HISTORY_MISSED = 2,
+    HISTORY_NOT_NOW = 0xFE, // EV_HISTORY_END の結果。携帯が無い・通話中・前の読み取り中
 };
 
 enum { // EV_STATUS の中身
@@ -36,6 +44,7 @@ enum { // FRAME_COMMAND の先頭 1 バイト
     CMD_PAIR = 4,        // 2 分間、新しい携帯の登録を受け付ける
     CMD_PAIR_CANCEL = 5,
     CMD_STATUS = 6,
+    CMD_HISTORY = 7, // 携帯の着信・不在着信の履歴を読む
 };
 
 // Bluetooth のタスクから呼ばれる。中で待たないこと。
