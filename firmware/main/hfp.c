@@ -21,6 +21,7 @@ static const char *TAG = "hfp";
 #define FIRST_CONNECT_US (8 * 1000 * 1000)
 #define RECONNECT_US (15 * 1000 * 1000)
 #define PAIRING_US (120 * 1000 * 1000)
+#define AUDIO_WAIT_US (1000 * 1000)
 #define PRIME_BYTES (HFP_SAMPLE_RATE * 2 / 25)    // 40 ms
 
 static hfp_event_cb_t s_on_event;
@@ -35,11 +36,17 @@ static volatile int s_attempts; // 結果がまだ返っていない接続の要
 static bool s_ringing;
 static bool s_in_call;
 static volatile bool s_audio_on;
+static volatile bool s_want_audio; // PC から出た通話。これ以外の音声は携帯に返す
+static esp_timer_handle_t s_audio_timer;
 static bool s_playing; // s_down がたまって流し始めたか
 
 // 携帯の音が 1 個届くたびに呼ばれる。同じ長さを送り返すことで、送りの速さを携帯の時計に合わせる。
 static void on_audio(esp_hf_sync_conn_hdl_t hdl, esp_hf_audio_buff_t *buf, bool is_bad_frame)
 {
+    if (!s_audio_on) { // 携帯に返している途中
+        esp_hf_client_audio_buff_free(buf);
+        return;
+    }
     if (is_bad_frame) {
         memset(buf->data, 0, buf->data_len); // 時間をずらさないよう無音で埋める
     }
@@ -69,7 +76,7 @@ static void on_hf(esp_hf_client_cb_event_t event, esp_hf_client_cb_param_t *para
             memcpy(s_peer, param->conn_stat.remote_bda, sizeof(s_peer));
             s_on_event(EV_PHONE_CONNECTED, NULL, 0);
         } else if (param->conn_stat.state == ESP_HF_CLIENT_CONNECTION_STATE_DISCONNECTED) {
-            s_ringing = s_in_call = false;
+            s_ringing = s_in_call = s_want_audio = false;
             if (s_connected) { // つなぎ直しの失敗では知らせない
                 s_connected = false;
                 s_on_event(EV_PHONE_DISCONNECTED, NULL, 0);
@@ -84,6 +91,7 @@ static void on_hf(esp_hf_client_cb_event_t event, esp_hf_client_cb_param_t *para
         } else if (s_ringing) {
             s_ringing = false;
             if (!s_in_call) { // 出ないまま鳴り止んだ
+                s_want_audio = false;
                 s_on_event(EV_CALL_ENDED, NULL, 0);
             }
         }
@@ -93,6 +101,11 @@ static void on_hf(esp_hf_client_cb_event_t event, esp_hf_client_cb_param_t *para
         bool in_call = param->call.status == ESP_HF_CALL_STATUS_CALL_IN_PROGRESS;
         if (in_call != s_in_call) {
             s_in_call = in_call;
+            if (!in_call) {
+                s_want_audio = false;
+            } else if (s_want_audio) {
+                esp_timer_start_once(s_audio_timer, AUDIO_WAIT_US);
+            }
             s_on_event(in_call ? EV_CALL_ACTIVE : EV_CALL_ENDED, NULL, 0);
         }
         break;
@@ -106,7 +119,10 @@ static void on_hf(esp_hf_client_cb_event_t event, esp_hf_client_cb_param_t *para
 
     case ESP_HF_CLIENT_AUDIO_STATE_EVT:
         ESP_LOGI(TAG, "audio state %d, frame %u", param->audio_stat.state, param->audio_stat.preferred_frame_size);
-        if (param->audio_stat.state == ESP_HF_CLIENT_AUDIO_STATE_CONNECTED) {
+        if (param->audio_stat.state == ESP_HF_CLIENT_AUDIO_STATE_CONNECTED && !s_want_audio) {
+            ESP_LOGI(TAG, "audio back to phone");
+            esp_hf_client_disconnect_audio(param->audio_stat.remote_bda);
+        } else if (param->audio_stat.state == ESP_HF_CLIENT_AUDIO_STATE_CONNECTED) {
             uint8_t drop[64];
             while (xStreamBufferReceive(s_down, drop, sizeof(drop), 0)) { // 前の通話の残り
             }
@@ -114,7 +130,7 @@ static void on_hf(esp_hf_client_cb_event_t event, esp_hf_client_cb_param_t *para
             s_audio_on = true;
             esp_hf_client_register_audio_data_callback(on_audio);
             s_on_event(EV_AUDIO_ON, NULL, 0);
-        } else if (param->audio_stat.state == ESP_HF_CLIENT_AUDIO_STATE_DISCONNECTED) {
+        } else if (param->audio_stat.state == ESP_HF_CLIENT_AUDIO_STATE_DISCONNECTED && s_audio_on) {
             s_audio_on = false;
             s_on_event(EV_AUDIO_OFF, NULL, 0);
         }
@@ -122,6 +138,14 @@ static void on_hf(esp_hf_client_cb_event_t event, esp_hf_client_cb_param_t *para
 
     default:
         break;
+    }
+}
+
+// PC から出たのに携帯が音声を回してこないとき (着信音の段階で返したあとなど) は、こちらから取りに行く
+static void take_audio(void *arg)
+{
+    if (s_want_audio && s_in_call && !s_audio_on) {
+        esp_hf_client_connect_audio(s_peer);
     }
 }
 
@@ -236,6 +260,8 @@ esp_err_t hfp_start(hfp_event_cb_t on_event)
     ESP_RETURN_ON_ERROR(esp_hf_client_init(), TAG, "hf init");
 
 
+    const esp_timer_create_args_t audio_args = {.callback = take_audio, .name = "hfp_audio"};
+    ESP_RETURN_ON_ERROR(esp_timer_create(&audio_args, &s_audio_timer), TAG, "audio timer");
     const esp_timer_create_args_t pairing_args = {.callback = pairing_timeout, .name = "hfp_pairing"};
     ESP_RETURN_ON_ERROR(esp_timer_create(&pairing_args, &s_pairing_timer), TAG, "pairing timer");
     const esp_timer_create_args_t timer_args = {.callback = reconnect, .name = "hfp_reconnect"};
@@ -249,6 +275,7 @@ void hfp_command(uint8_t cmd)
     switch (cmd) {
     case CMD_ANSWER:
         if (s_ringing) {
+            s_want_audio = true;
             esp_hf_client_answer_call();
         }
         break;
