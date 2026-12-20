@@ -34,15 +34,18 @@ static uint8_t s_status;
 static uint8_t s_count[BOOKS];
 static vcard_parser_t s_parser;
 
-static void on_call(const char *time, const char *number)
+// payload は 種類、MAC、`日時,番号,名前`。名前が無くても最後のカンマは付ける
+static void on_call(const char *time, const char *number, const char *name)
 {
-    char body[1 + sizeof(esp_bd_addr_t) + sizeof(s_parser.time) + sizeof(s_parser.number)];
+    char body[1 + sizeof(esp_bd_addr_t) + sizeof(s_parser.time) + sizeof(s_parser.number) + sizeof(s_parser.fn)];
     body[0] = s_books[s_book].kind;
     memcpy(body + 1, s_phones[s_phone], sizeof(esp_bd_addr_t));
     size_t n = 1 + sizeof(esp_bd_addr_t);
     n += strlcpy(body + n, time, sizeof(body) - n);
     body[n++] = ',';
     n += strlcpy(body + n, number, sizeof(body) - n);
+    body[n++] = ',';
+    n += strlcpy(body + n, name, sizeof(body) - n);
     s_on_event(EV_HISTORY, body, n);
     s_count[s_book]++;
 }
@@ -76,7 +79,7 @@ static void start(void)
 static void finish(uint8_t status)
 {
     esp_timer_stop(s_timer);
-    ESP_LOGI(TAG, "done, status 0x%02x", status); // 番号と件数は出さない
+    ESP_LOGI(TAG, "done, status 0x%02x", status); // 番号・名前・件数は出さない
     const uint8_t *phone = s_phones[s_phone];
     int left = s_phone_count - s_phone - 1;
     if (left == 0) {
@@ -105,8 +108,10 @@ static void pull(esp_pbac_conn_hdl_t handle)
     memset(&s_parser, 0, sizeof(s_parser));
     esp_pbac_pull_phone_book_app_param_t param = {
         .include_property_selector = 1,
+        .include_format = 1,
         .include_max_list_count = 1,
-        // VERSION・FN・N (規格で必須)、TEL、通話の日時。名前は届いても vcard.h が読み捨てる
+        .format = 1, // vCard 3.0。2.1 しか返さない携帯もあり、vcard.h は両方読む
+        // VERSION・FN・N (規格で必須)、TEL、通話の日時。名前 (連絡先の名前) は FN、無ければ N
         .property_selector = 1 << 0 | 1 << 1 | 1 << 2 | 1 << 7 | 1 << 28,
         .max_list_count = MAX_CALLS,
     };
