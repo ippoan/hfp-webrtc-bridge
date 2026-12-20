@@ -1,4 +1,0 @@
-dependencies:
-  idf: ">=5.5"
-  # (a) の送出だけが使う
-  espressif/esp_websocket_client: "^1.7"

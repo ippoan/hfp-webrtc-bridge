@@ -1,4 +1,4 @@
-// ESP32 と相手 (ブラウザ / サーバー) の間のフレーム。仕様は docs/PROTOCOL.md。
+// ESP32 とPC の間のフレーム。仕様は docs/PROTOCOL.md。
 // ESP-IDF に依存しない (test/frame_test.c が PC で通す)。
 #pragma once
 
@@ -14,10 +14,10 @@
 #define FRAME_MAX_LEN (FRAME_MAX_PAYLOAD + FRAME_OVERHEAD)
 
 enum {
-    FRAME_AUDIO_UP = 0x01,   // 携帯 -> 遠隔 (相手の声)
+    FRAME_AUDIO_UP = 0x01,   // 携帯 -> PC (相手の声)
     FRAME_EVENT = 0x02,      // 先頭 1 バイトが EV_*
-    FRAME_LOG = 0x03,        // ログの 1 行 (USB だけ)
-    FRAME_AUDIO_DOWN = 0x81, // 遠隔 -> 携帯 (こちらの声)
+    FRAME_LOG = 0x03,        // ログの 1 行
+    FRAME_AUDIO_DOWN = 0x81, // PC -> 携帯 (こちらの声)
     FRAME_COMMAND = 0x82,    // 先頭 1 バイトが CMD_*
 };
 

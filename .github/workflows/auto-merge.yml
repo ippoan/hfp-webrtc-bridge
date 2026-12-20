@@ -1,0 +1,18 @@
+name: auto-merge
+
+# 共通の自動マージ (ippoan/vein-base と同じ形)。main の保護で `build` (build.yml) を必須にしてあるので、
+# ビルドとテストが通るまでマージされない。App の token でマージするので、main の build.yml (Pages の公開) も動く。
+
+on:
+  pull_request:
+    types: [opened, ready_for_review, reopened, synchronize]
+
+permissions:
+  pull-requests: write
+  contents: write
+
+jobs:
+  auto-merge:
+    if: github.event.pull_request.draft == false
+    uses: ippoan/ci-workflows/.github/workflows/auto-merge.yml@main
+    secrets: inherit
