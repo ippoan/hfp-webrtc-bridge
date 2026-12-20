@@ -1,4 +1,4 @@
-// 音声とイベントの送り先。link_usb.c か link_ws.c のどちらか 1 つを menuconfig で選ぶ。
+// USB シリアルで PC とフレームをやり取りする。
 #pragma once
 
 #include "esp_err.h"

@@ -1,4 +1,4 @@
-// (b) USB シリアル。無印 ESP32 はネイティブ USB を持たないので、基板の USB シリアル変換チップにつながる UART0 を使う。
+// USB シリアル。無印 ESP32 はネイティブ USB を持たないので、基板の USB シリアル変換チップにつながる UART0 を使う。
 #include <stdatomic.h>
 #include <stdio.h>
 
@@ -10,7 +10,7 @@
 
 #include "link.h"
 
-static const char *TAG = "link_usb";
+static const char *TAG = "link";
 
 #define PORT UART_NUM_0
 

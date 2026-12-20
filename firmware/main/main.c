@@ -1,5 +1,5 @@
-// 携帯 (HFP) <-> link (USB シリアル か WebSocket) をつなぐだけ。
-// 着信には自動で出ない。遠隔の人が「出る」を押して CMD_ANSWER が届いたときに応答する。
+// 携帯 (HFP) <-> link (USB シリアル) をつなぐだけ。
+// 着信には自動で出ない。PC から CMD_ANSWER が届いたときに応答する。
 #include <string.h>
 
 #include "freertos/FreeRTOS.h"
