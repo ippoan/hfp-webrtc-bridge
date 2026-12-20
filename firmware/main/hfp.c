@@ -7,19 +7,27 @@
 #include "esp_gap_bt_api.h"
 #include "esp_hf_client_api.h"
 #include "esp_log.h"
+#include "esp_system.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/stream_buffer.h"
+#include "freertos/task.h"
 
 #include "hfp.h"
 
 static const char *TAG = "hfp";
 
 #define AUDIO_BUF_BYTES (HFP_SAMPLE_RATE * 2 / 5) // 200 ms
+#define FIRST_CONNECT_US (8 * 1000 * 1000)
+#define RECONNECT_US (15 * 1000 * 1000)
 #define PRIME_BYTES (HFP_SAMPLE_RATE * 2 / 25)    // 40 ms
 
 static hfp_event_cb_t s_on_event;
 static StreamBufferHandle_t s_up;   // 携帯 -> link
 static StreamBufferHandle_t s_down; // link -> 携帯
+static esp_timer_handle_t s_reconnect_timer;
+static volatile bool s_connected;
+static volatile int s_attempts; // 結果がまだ返っていない接続の要求の数
 static bool s_ringing;
 static bool s_in_call;
 static volatile bool s_audio_on;
@@ -51,12 +59,16 @@ static void on_hf(esp_hf_client_cb_event_t event, esp_hf_client_cb_param_t *para
     switch (event) {
     case ESP_HF_CLIENT_CONNECTION_STATE_EVT:
         ESP_LOGI(TAG, "connection state %d", param->conn_stat.state);
+        s_attempts = 0;
         if (param->conn_stat.state == ESP_HF_CLIENT_CONNECTION_STATE_SLC_CONNECTED) {
+            s_connected = true;
             s_on_event(EV_PHONE_CONNECTED, NULL);
         } else if (param->conn_stat.state == ESP_HF_CLIENT_CONNECTION_STATE_DISCONNECTED) {
             s_ringing = s_in_call = false;
-            s_on_event(EV_PHONE_DISCONNECTED, NULL);
-            // TODO: 圏外に出て切れたときのつなぎ直し (今は携帯側の自動接続に任せる)
+            if (s_connected) { // つなぎ直しの失敗では知らせない
+                s_connected = false;
+                s_on_event(EV_PHONE_DISCONNECTED, NULL);
+            }
         }
         break;
 
@@ -133,6 +145,28 @@ static void on_gap(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_param_t *param)
     }
 }
 
+// 登録済みの携帯につながっていなければ、15 秒ごとにつなぎに行く (最初は起動の 8 秒後)。
+// 再起動の直後は携帯が古い接続をまだ覚えていて、すぐつなぎに行くと衝突する (status 0x0b)。
+// 衝突すると IDF (v5.5.3) は接続中のまま固まり、以後の接続の要求を無視する。結果が返らなければ再起動する。
+static void reconnect(void *arg)
+{
+    esp_timer_start_once(s_reconnect_timer, RECONNECT_US);
+    esp_bd_addr_t peer;
+    int count = 1;
+    if (s_connected || esp_bt_gap_get_bond_device_num() <= 0 ||
+        esp_bt_gap_get_bond_device_list(&count, &peer) != ESP_OK) {
+        s_attempts = 0;
+        return;
+    }
+    if (s_attempts >= 2) {
+        ESP_LOGE(TAG, "connect stuck, restarting");
+        vTaskDelay(pdMS_TO_TICKS(50)); // ログを送り切る
+        esp_restart();
+    }
+    s_attempts++;
+    esp_hf_client_connect(peer);
+}
+
 esp_err_t hfp_start(hfp_event_cb_t on_event)
 {
     s_on_event = on_event;
@@ -157,12 +191,9 @@ esp_err_t hfp_start(hfp_event_cb_t on_event)
 
     update_scan_mode();
 
-    esp_bd_addr_t peer;
-    int count = 1;
-    if (esp_bt_gap_get_bond_device_num() > 0 && esp_bt_gap_get_bond_device_list(&count, &peer) == ESP_OK) {
-        esp_hf_client_connect(peer);
-    }
-    return ESP_OK;
+    const esp_timer_create_args_t timer_args = {.callback = reconnect, .name = "hfp_reconnect"};
+    ESP_RETURN_ON_ERROR(esp_timer_create(&timer_args, &s_reconnect_timer), TAG, "reconnect timer");
+    return esp_timer_start_once(s_reconnect_timer, FIRST_CONNECT_US);
 }
 
 void hfp_command(uint8_t cmd)
