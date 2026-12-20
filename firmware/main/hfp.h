@@ -9,15 +9,15 @@
 #define HFP_SAMPLE_RATE 8000 // CVSD。s16le モノラル
 
 enum { // FRAME_EVENT の先頭 1 バイト
-    EV_PHONE_CONNECTED = 1,
+    EV_PHONE_CONNECTED = 1, // 続けて携帯の MAC (6 バイト)
     EV_PHONE_DISCONNECTED = 2,
-    EV_RINGING = 3,
+    EV_RINGING = 3,         // 続けて携帯の MAC (6 バイト)
     EV_CALLER_ID = 4, // 続けて電話番号 (ASCII)
     EV_CALL_ACTIVE = 5,
     EV_CALL_ENDED = 6, // 不在着信・拒否も含む
     EV_AUDIO_ON = 7,
     EV_AUDIO_OFF = 8,
-    EV_STATUS = 9, // 続けて ST_* を合わせた 1 バイト。CMD_STATUS への返事と、登録の受付の開始・終了で送る
+    EV_STATUS = 9, // 続けて ST_* を合わせた 1 バイトと、携帯の MAC (6 バイト)。CMD_STATUS への返事と、登録の受付の開始・終了で送る
 };
 
 enum { // EV_STATUS の中身

@@ -15,7 +15,7 @@ Android 携帯に**ハンズフリー機器 (Bluetooth HFP) としてつなが�
 この repo が持つのは ESP32 のファームと、シリアルの約束 ([docs/PROTOCOL.md](docs/PROTOCOL.md)) だけ。
 PC で受けた音声を WebRTC に載せて離れた端末から電話に出る部分や、着信の通知は、別のところで作る。
 
-- 携帯が鳴ると ESP32 が `RINGING` を送る (番号通知があれば `CALLER_ID` も)
+- 携帯が鳴ると ESP32 が `RINGING` (携帯の MAC アドレス付き) を送る (番号通知があれば `CALLER_ID` も)
 - PC が `ANSWER` を送ると携帯が応答し、音声が両方向に流れる。`HANGUP` で切る (着信中なら拒否)
 - **ESP32 は自動では応答しない。** `ANSWER` が届いたときだけ応答する
 - **携帯の画面で出た通話の音声は取らない。** 着信・番号・通話開始・終了の知らせだけを PC に送り、音声は携帯に返す
@@ -25,7 +25,7 @@ PC で受けた音声を WebRTC に載せて離れた端末から電話に出る
 - **Bluetooth Classic を持つ無印 ESP32 だけ**: M5Stack Core2 / Basic、ATOM Lite、ATOM Echo など。
   **S3 / C3 / C6 / P4 は Bluetooth Classic が無いので対象外**
 - 試しているのは ATOM (ESP32-PICO-D4)。本番の機種は未定で、ボタン・画面・LED・PSRAM は使っていない。flash 4 MB を前提にしている
-- 携帯は Android、登録 (ペアリング) は 1 台
+- 携帯は Android。ESP32 1 台につき 1 台。2 台以上は、その数だけ ESP32 を PC に挿す
 - 音声は CVSD (8 kHz)。HD 音質 (mSBC 16 kHz) は後回し
 - PC 側は 1500000 bps のシリアルを読み書きできればよい (ブラウザの Web Serial など)
 - 電話番号は個人情報なので ESP32 のログに出さない
